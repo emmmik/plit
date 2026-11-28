@@ -147,7 +147,10 @@ impl RaftLog {
 
     // Return the entries AFTER index (needed for AppendEntries RPC)
     pub fn return_after(&self, index: usize) -> &[LogEntry] {
-        &self.log[index..]
+        if self.log.get(index).is_some() {
+            return &self.log[index..];
+        }
+        &[]
     }
 }
 
@@ -445,8 +448,10 @@ impl Protocol for RaftNode {
                         self.next_index[*from as usize] = *last_index + 1;
                         return actions;
                     }
+                    // if self.next_index[*from as usize] > 1 {
                     self.next_index[*from as usize] =
                         min(self.next_index[*from as usize] - 1, *last_index + 1);
+                    // }
                     actions.push(Action::Send {
                         to: *from,
                         msg: RPC::AppendEntries {

@@ -154,7 +154,7 @@ mod tests {
     use crate::ScenarioConfig;
 
     #[test]
-    fn raft_election() {
+    fn election() {
         let config = ScenarioConfig {
             max_delay: 30,
             drop_percent: 0,
@@ -459,6 +459,58 @@ mod tests {
         world.debug_trace();
 
         assert_eq!(world.nodes[0].log.last(), (3, 1));
+    }
+
+    #[test]
+    fn replication() {
+        let config = ScenarioConfig {
+            max_delay: 300,
+            drop_percent: 0,
+            preseed_size: 10000,
+            until: 1000,
+            max_steps: 100,
+            node_count: 3,
+            seed_crashes: true,
+        };
+        let mut world = World::new(1, config, build_raft_nodes());
+
+        world.nodes[0].log.append(LogEntry::SET { x: 1, term: 1 });
+        world.nodes[0].log.append(LogEntry::SET { x: 1, term: 2 });
+        world.nodes[0].log.append(LogEntry::SET { x: 1, term: 3 });
+        world.nodes[0].current_term = 3;
+
+        world.nodes[2].log.append(LogEntry::SET { x: 1, term: 1 });
+        world.nodes[2].log.append(LogEntry::SET { x: 1, term: 3 });
+        world.nodes[2].log.append(LogEntry::SET { x: 1, term: 3 });
+        world.nodes[2].current_term = 4;
+
+        world.nodes[1].log.append(LogEntry::SET { x: 2, term: 1 });
+        world.nodes[1].log.append(LogEntry::SET { x: 2, term: 4 });
+        world.nodes[1].log.append(LogEntry::SET { x: 2, term: 4 });
+        world.nodes[1].log.append(LogEntry::SET { x: 2, term: 5 });
+        world.nodes[1].current_term = 5;
+        world.nodes[1].votes = 1;
+
+        world.nodes[1].role = Role::Candidate;
+        world.insert_into_agenda(
+            10,
+            Event::MessageDelivered {
+                from: 0,
+                to: 1,
+                msg: RPC::RequestVoteReply {
+                    term: 5,
+                    vote_granted: true,
+                },
+            },
+        );
+        for _ in 0..19 {
+            let _ = world.step();
+        }
+
+        assert!(
+            world.nodes[0].log.last() == world.nodes[1].log.last()
+                && world.nodes[1].log.last() == world.nodes[2].log.last()
+        );
     }
 
     // To test:
