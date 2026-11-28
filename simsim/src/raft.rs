@@ -482,7 +482,7 @@ mod tests {
         world.nodes[2].log.append(LogEntry::SET { x: 1, term: 1 });
         world.nodes[2].log.append(LogEntry::SET { x: 1, term: 3 });
         world.nodes[2].log.append(LogEntry::SET { x: 1, term: 3 });
-        world.nodes[2].current_term = 4;
+        world.nodes[2].current_term = 3;
 
         world.nodes[1].log.append(LogEntry::SET { x: 2, term: 1 });
         world.nodes[1].log.append(LogEntry::SET { x: 2, term: 4 });
@@ -503,7 +503,7 @@ mod tests {
                 },
             },
         );
-        for _ in 0..19 {
+        for _ in 0..30 {
             let _ = world.step();
         }
 
@@ -511,6 +511,79 @@ mod tests {
             world.nodes[0].log.last() == world.nodes[1].log.last()
                 && world.nodes[1].log.last() == world.nodes[2].log.last()
         );
+    }
+
+    #[test]
+    fn vote_restriction() {
+        let config = ScenarioConfig {
+            max_delay: 10,
+            drop_percent: 0,
+            preseed_size: 10000,
+            until: 524,
+            max_steps: 100,
+            node_count: 3,
+            seed_crashes: true,
+        };
+        let mut world = World::new(1, config, build_raft_nodes());
+        start_raft_sim(&mut world);
+
+        world.nodes[0].log.append(LogEntry::SET { x: 1, term: 1 });
+        world.nodes[0].log.append(LogEntry::SET { x: 1, term: 3 });
+        world.nodes[0].log.append(LogEntry::SET { x: 1, term: 3 });
+        world.nodes[0].current_term = 3;
+
+        world.nodes[2].log.append(LogEntry::SET { x: 1, term: 1 });
+        world.nodes[2].log.append(LogEntry::SET { x: 1, term: 3 });
+        world.nodes[2].log.append(LogEntry::SET { x: 1, term: 3 });
+        world.nodes[2].current_term = 3;
+
+        world.nodes[1].log.append(LogEntry::SET { x: 2, term: 1 });
+        world.nodes[1].log.append(LogEntry::SET { x: 2, term: 4 });
+        world.nodes[1].log.append(LogEntry::SET { x: 2, term: 4 });
+        world.nodes[1].log.append(LogEntry::SET { x: 2, term: 5 });
+        world.nodes[1].current_term = 5;
+
+        let mut checker = ElectionSafetyChecker::new(&world);
+        let outcome = world.run(&mut checker);
+
+        assert!(outcome.is_ok() && world.nodes[1].role == Role::Leader);
+    }
+
+    #[test]
+    fn vote_restriction_negative() {
+        let config = ScenarioConfig {
+            max_delay: 10,
+            drop_percent: 0,
+            preseed_size: 10000,
+            until: 524,
+            max_steps: 100,
+            node_count: 3,
+            seed_crashes: true,
+        };
+        let mut world = World::new(1, config, build_raft_nodes());
+        start_raft_sim(&mut world);
+
+        world.nodes[0].log.append(LogEntry::SET { x: 1, term: 1 });
+        world.nodes[0].log.append(LogEntry::SET { x: 1, term: 3 });
+        world.nodes[0].log.append(LogEntry::SET { x: 1, term: 3 });
+        world.nodes[0].current_term = 3;
+
+        world.nodes[2].log.append(LogEntry::SET { x: 1, term: 1 });
+        world.nodes[2].log.append(LogEntry::SET { x: 1, term: 3 });
+        world.nodes[2].log.append(LogEntry::SET { x: 1, term: 3 });
+        world.nodes[2].current_term = 3;
+
+        world.nodes[1].log.append(LogEntry::SET { x: 2, term: 1 });
+        world.nodes[1].log.append(LogEntry::SET { x: 2, term: 2 });
+        world.nodes[1].log.append(LogEntry::SET { x: 2, term: 2 });
+        world.nodes[1].log.append(LogEntry::SET { x: 2, term: 2 });
+        world.nodes[1].current_term = 2;
+
+        let mut checker = ElectionSafetyChecker::new(&world);
+        let outcome = world.run(&mut checker);
+
+        assert!(outcome.is_ok() && world.nodes[1].role != Role::Leader);
+        assert!(world.nodes[1].votes == 0);
     }
 
     // To test:

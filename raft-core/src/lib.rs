@@ -187,8 +187,8 @@ pub enum RPC {
     RequestVote {
         term: u64,
         candidate_id: u32,
-        // last_log_index: usize,
-        // last_log_term: u64,
+        last_log_index: usize,
+        last_log_term: u64,
     },
     RequestVoteReply {
         term: u64,
@@ -260,11 +260,19 @@ impl Protocol for RaftNode {
                 actions
             }
             Event::MessageDelivered { msg, to, from } => match msg {
-                RPC::RequestVote { term, candidate_id } => {
+                RPC::RequestVote {
+                    term,
+                    candidate_id,
+                    last_log_index,
+                    last_log_term,
+                } => {
                     let mut actions = vec![];
 
                     if term < &self.current_term
                         || (term == &self.current_term && self.voted_for.is_some())
+                        || *last_log_term < self.log.last().1
+                        || (*last_log_term == self.log.last().1
+                            && *last_log_index < self.log.last().0)
                     {
                         actions.push(Action::Send {
                             to: *candidate_id,
@@ -448,10 +456,8 @@ impl Protocol for RaftNode {
                         self.next_index[*from as usize] = *last_index + 1;
                         return actions;
                     }
-                    // if self.next_index[*from as usize] > 1 {
                     self.next_index[*from as usize] =
                         min(self.next_index[*from as usize] - 1, *last_index + 1);
-                    // }
                     actions.push(Action::Send {
                         to: *from,
                         msg: RPC::AppendEntries {
@@ -489,6 +495,8 @@ impl Protocol for RaftNode {
                         let request_vote_rpc = RPC::RequestVote {
                             term: self.current_term,
                             candidate_id: *node,
+                            last_log_index: self.log.last().0,
+                            last_log_term: self.log.last().1,
                         };
                         self.push_to_peers(&mut actions, request_vote_rpc);
                     }
